@@ -30,8 +30,7 @@ class AppFlowTest {
         compose.onNodeWithTag("item_price").performTextInput("199.90")
         compose.onNodeWithTag("item_price").performImeAction()
         screenshot("02-add-item.png")
-        compose.onNodeWithTag("add_form").performScrollToNode(hasTestTag("save_item"))
-        compose.onNodeWithTag("save_item").performClick()
+        compose.onNodeWithTag("save_item").performScrollTo().performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("测试冷静商品").fetchSemanticsNodes().isNotEmpty() }
         val saved=runBlocking { CartDatabase.get(ctx).items().observe().first { it.any { item -> item.title=="测试冷静商品" } }.first { it.title=="测试冷静商品" } }
         assertEquals(19990L,saved.cents)
@@ -41,6 +40,12 @@ class AppFlowTest {
         compose.onNodeWithTag("skip_item").performClick()
         compose.onNodeWithText("已决定").performScrollTo().performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("决定不买了").fetchSemanticsNodes().isNotEmpty() }
+        repeat(5) {
+            compose.onNodeWithText("冷静中").performScrollTo().performClick()
+            compose.onNodeWithText("测试冷静商品").assertDoesNotExist()
+            compose.onNodeWithText("已决定").performScrollTo().performClick()
+            compose.onNodeWithText("测试冷静商品").assertExists()
+        }
     }
     @Test fun settingsFollowEveryTapWithoutWaitingForATimer() {
         val prefs=Preferences(compose.activity)
