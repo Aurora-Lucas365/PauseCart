@@ -60,6 +60,20 @@ class AppFlowTest {
         screenshot("04-settings.png")
         compose.runOnIdle { prefs.reset() }
     }
+    @Test fun oldCheckoutSelectionAndQuickTileDeclaration() {
+        val ctx=compose.activity
+        val settings=ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val pkg=Shops.all[1].packageName
+        val prefs=Preferences(ctx)
+        try {
+            settings.edit().putString("mode_$pkg","CHECKOUT").apply()
+            assertEquals(io.github.auroralucas365.pausecart.core.Mode.ENTRY, prefs.mode(pkg))
+            val tile=ctx.packageManager.getServiceInfo(android.content.ComponentName(ctx,
+                io.github.auroralucas365.pausecart.service.PauseTileService::class.java),0)
+            assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE",tile.permission)
+            assertTrue(tile.exported)
+        } finally { prefs.reset() }
+    }
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation=InstrumentationRegistry.getInstrumentation()

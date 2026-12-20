@@ -2,6 +2,13 @@
 package io.github.auroralucas365.pausecart.ui
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.graphics.drawable.Icon as AndroidIcon
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -64,7 +71,7 @@ private val Dark = darkColorScheme(primary=Color(0xFF92D1AC),onPrimary=Color(0xF
     surfaceContainerLowest=Color(0xFF121A16),surfaceContainerLow=Color(0xFF19221D),surfaceContainer=Color(0xFF202C25),surfaceContainerHigh=Color(0xFF29362E),surfaceContainerHighest=Color(0xFF344238))
 
 @Composable
-fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
+fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () -> Unit) {
     val ctx=LocalContext.current
     val prefs=remember { Preferences(ctx) }
     val cfg by remember { prefs.observe() }.collectAsStateWithLifecycle(initialValue=prefs.snapshot())
@@ -76,14 +83,11 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var completed by rememberSaveable { mutableStateOf(false) }
     var help by rememberSaveable { mutableStateOf(false) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
     var info by remember { mutableStateOf<String?>(null) }
-    var draft by remember { mutableStateOf<ImportDraft?>(null) }
+    var draft by rememberSaveable { mutableStateOf<ImportDraft?>(null) }
     var saving by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<SavedItem?>(null) }
     var consent by remember { mutableStateOf(false) }
-    var experimental by remember { mutableStateOf<Shop?>(null) }
-    var preview by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf<SavedItem?>(null) }
     var link by remember { mutableStateOf<String?>(null) }
@@ -94,28 +98,55 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
         val observer=LifecycleEventObserver { _,event -> if(event==Lifecycle.Event.ON_RESUME) { refresh++; now=System.currentTimeMillis() } }
         owner.lifecycle.addObserver(observer); onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while(true) { now=System.currentTimeMillis(); delay(1000) } } }
-    LaunchedEffect(incoming?.nonce) { incoming?.let { draft=it; consumeIncoming() } }
+    LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while(true) { now=System.currentTimeMillis(); delay(15_000) } } }
+    LaunchedEffect(incoming?.nonce, openList) {
+        if (openList) { page=1; completed=false; consumeIncoming() }
+        incoming?.let { draft=it; consumeIncoming() }
+    }
     val enabled=remember(refresh) { ctx.getSystemService(AccessibilityManager::class.java).getEnabledAccessibilityServiceList(-1).any { it.resolveInfo.serviceInfo.packageName==ctx.packageName && it.resolveInfo.serviceInfo.name==ShoppingService::class.java.name } }
     val installed=remember(refresh) { Shops.all.associate { it.packageName to runCatching { ctx.packageManager.getApplicationInfo(it.packageName,0).enabled }.getOrDefault(false) } }
     val count=Shops.all.count { cfg.mode(it.packageName)!=Mode.OFF }
-    val status=when {
+    val ready = cfg.consent && enabled && runtime.connected
+    val active = ready && !cfg.paused && count > 0
+    val status = when {
         cfg.paused -> "提醒已暂停"
-        !cfg.consent || !enabled -> "自动提醒未开启"
+        !cfg.consent || !enabled -> "买之前，停一下。"
         !runtime.connected -> "等待服务连接"
-        runtime.appliedSettings!=cfg.signature -> "正在应用设置"
-        count==0 -> "请选择购物 App"
-        Shops.all.none { cfg.mode(it.packageName)!=Mode.OFF && installed[it.packageName]==true } -> "尚未检测到所选 App 的标准版"
-        else -> "提醒已启用 · $count 个 App"
+        count == 0 -> "还没选择应用"
+        else -> "购物提醒已开启"
+    }
+    val hint = when {
+        cfg.paused -> "恢复后，打开所选应用时会提醒你。"
+        !cfg.consent || !enabled -> "打开购物应用时，给自己一点时间。"
+        !runtime.connected -> "请检查系统无障碍开关。"
+        count == 0 -> "在下方打开需要提醒的平台。"
+        Shops.all.none { cfg.mode(it.packageName)!=Mode.OFF && installed[it.packageName]==true } -> "没有检测到已选平台的标准版。"
+        else -> "已选择 $count 个应用，每次访问提醒一次。"
     }
     fun notify(text: String) { scope.launch { snackbar.showSnackbar(text) } }
+    fun addTile() {
+        val manual = "从屏幕顶部下拉两次，点编辑，将「缓购提醒」拖到常用开关中。"
+        if (Build.VERSION.SDK_INT < 33) { info = manual; return }
+        runCatching {
+            ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
+                ComponentName(ctx, PauseTileService::class.java), ctx.getString(R.string.tile_label),
+                AndroidIcon.createWithResource(ctx, R.drawable.ic_tile), ctx.mainExecutor
+            ) { result ->
+                when (result) {
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> notify("已添加「缓购提醒」")
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> notify("系统面板中已有「缓购提醒」")
+                    else -> info = manual
+                }
+            }
+        }.onFailure { info = manual }
+    }
     fun systemSettings() { runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.onFailure { info="请在手机设置中搜索“无障碍”，找到“缓购 · 购物提醒”。" } }
     fun appSettings() { runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${ctx.packageName}"))) }.onFailure { info="请前往系统设置 → 应用 → 应用管理 → 缓购 PauseCart。" } }
     fun update(item: SavedItem) { scope.launch { runCatching { dao.update(item); ReminderScheduler.cancel(ctx,item.id); ReminderScheduler.schedule(ctx,item) }.onSuccess { detail=null }.onFailure { info="保存失败，请重试。" } } }
     fun setMode(shop: Shop, mode: Mode) {
         val wasPass=prefs.passUntil(shop.packageName)>System.currentTimeMillis()
         prefs.setMode(shop.packageName,mode)
-        if(wasPass) notify("已更改提醒方式，并结束${shop.name}的临时放行")
+        if(wasPass) notify("已结束${shop.name}的临时放行")
     }
     val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         prefs.reminders=granted
@@ -125,36 +156,61 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
     BackHandler(enabled=page!=0 && draft==null && detail==null) { page=0 }
     MaterialTheme(colorScheme=if(isSystemInDarkTheme()) Dark else Light) {
         Scaffold(snackbarHost={ SnackbarHost(snackbar) },containerColor=MaterialTheme.colorScheme.background,
-            bottomBar={ NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
-                val names=listOf("提醒","清单","设置"); val icons=listOf(Icons.Default.Notifications,Icons.Default.List,Icons.Default.Settings)
+            bottomBar={ if(page != 2) NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
+                val names=listOf("提醒","冷静清单"); val icons=listOf(Icons.Default.Notifications,Icons.Default.List)
                 names.forEachIndexed { index,name -> NavigationBarItem(selected=page==index,onClick={ page=index },
                     icon={ Icon(icons[index],null) },label={ Text(name) },modifier=Modifier.testTag("nav_$index")) }
             } }) { padding ->
             LazyColumn(modifier=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("main_list"),
                 contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("缓购",fontSize=23.sp,fontWeight=FontWeight.SemiBold)
-                    IconButton(onClick={ page=2; help=true }) { Icon(Icons.Default.Info,"使用帮助",tint=MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (page==2) {
+                        IconButton(onClick={ page=0 }) { Icon(Icons.Default.ArrowBack,"返回") }
+                        Text("设置",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                        Spacer(Modifier.width(48.dp))
+                    } else {
+                        Text(if(page==0) "缓购" else "冷静清单",fontSize=24.sp,fontWeight=FontWeight.Bold)
+                        IconButton(onClick={ page=2; help=false },modifier=Modifier.testTag("nav_2")) {
+                            Icon(Icons.Default.Settings,"设置",tint=MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 } }
                 when(page) {
                     0 -> {
-                        item { Title("买之前，停一下。","选好购物 App，提醒交给缓购。") }
-                        item { Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Text(status,Modifier.weight(1f),fontSize=14.sp,fontWeight=FontWeight.Medium)
-                                TextButton(onClick={ when { cfg.paused -> prefs.paused=false; !cfg.consent -> consent=true; !enabled -> systemSettings(); !runtime.connected -> { help=true; refresh++ }; else -> prefs.paused=true } }) {
-                                    Text(when { cfg.paused -> "恢复"; !cfg.consent || !enabled -> "去开启"; !runtime.connected -> "检查"; else -> "暂停" })
+                        item {
+                            StatusPanel(status, hint, when {
+                                cfg.paused -> "恢复提醒"
+                                !cfg.consent || !enabled -> "开启提醒"
+                                !runtime.connected -> "检查连接"
+                                active -> "暂停提醒"
+                                else -> null
+                            }) {
+                                when {
+                                    cfg.paused -> prefs.paused = false
+                                    !cfg.consent -> consent = true
+                                    !enabled || !runtime.connected -> systemSettings()
+                                    else -> prefs.paused = true
                                 }
                             }
-                        } }
-                        item { Text("打开这些 App 时提醒",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                        item { Text("打开时提醒",fontSize=16.sp,fontWeight=FontWeight.SemiBold) }
                         items(Shops.all,key={ it.packageName }) { shop ->
                             Column {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(12.dp)) { Text(shop.name.take(1),Modifier.padding(horizontal=13.dp,vertical=9.dp),color=MaterialTheme.colorScheme.primary) }
+                                    val tint=when(shop.name) {
+                                        "淘宝" -> Color(0xFFFF7433)
+                                        "京东" -> Color(0xFFDD3244)
+                                        else -> Color(0xFFE24632)
+                                    }
+                                    Surface(color=tint.copy(alpha=0.12f),shape=RoundedCornerShape(13.dp)) {
+                                        Box(Modifier.size(44.dp),contentAlignment=Alignment.Center) {
+                                            Text(shop.name.take(1),color=if(isSystemInDarkTheme()) Color.White else tint,
+                                                fontWeight=FontWeight.Bold,fontSize=20.sp)
+                                        }
+                                    }
                                     Column(Modifier.weight(1f)) {
                                         Text(shop.name,fontWeight=FontWeight.Medium)
-                                        Text(if(installed[shop.packageName]!=true) "未检测到标准版" else cfg.mode(shop.packageName).label,fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.testTag("mode_${shop.packageName}"))
+                                        Text(if(installed[shop.packageName]!=true) "未检测到标准版" else if(cfg.mode(shop.packageName)==Mode.ENTRY) "已选择" else "未开启",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.testTag("mode_${shop.packageName}"))
                                     }
                                     Switch(checked=cfg.mode(shop.packageName)!=Mode.OFF,onCheckedChange={ value -> setMode(shop,if(value) Mode.ENTRY else Mode.OFF); if(value && !cfg.consent) consent=true },modifier=Modifier.testTag("shop_${shop.packageName}"))
                                 }
@@ -166,8 +222,15 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
-                        item { Button(onClick={ preview=true },modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) { Icon(Icons.Default.Notifications,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("预览提醒") } }
-                        item { TextButton(onClick={ help=!help },contentPadding=PaddingValues(0.dp)) { Text(if(help) "收起检查" else "没有出现提醒？") } }
+                        item {
+                            OutlinedButton(onClick={ addTile() },modifier=Modifier.fillMaxWidth().heightIn(min=50.dp),
+                                shape=RoundedCornerShape(16.dp)) {
+                                Icon(Icons.Default.Add,null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("添加到系统下拉面板")
+                            }
+                        }
+                        item { TextButton(onClick={ help=!help },contentPadding=PaddingValues(0.dp)) { Text(if(help) "收起检查" else "提醒没有出现？") } }
                         if(help) item { Section {
                             Text("逐步检查",fontWeight=FontWeight.Medium)
                             CheckLine("系统授权",if(enabled) "已开启" else "尚未开启")
@@ -186,7 +249,6 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
                         item { Text("不联网 · 数据只留在本机",Modifier.fillMaxWidth(),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     1 -> {
-                        item { Title("先留着，明天再决定。","记下来，就不用急着买。") }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             FilterChip(selected=!completed,onClick={ completed=false },label={ Text("冷静中") })
                             FilterChip(selected=completed,onClick={ completed=true },label={ Text("已决定") })
@@ -206,7 +268,7 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
                         }
                     }
                     2 -> {
-                        item { Title("设置","按照自己的节奏来。") }
+                        item { Text("冷静清单",fontWeight=FontWeight.SemiBold) }
                         item { SettingsRow("冷静期到期通知") { Switch(checked=cfg.reminders,onCheckedChange={ value ->
                             if(!value) { prefs.reminders=false; ReminderScheduler.cancelAll(ctx) }
                             else if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(ctx,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -215,20 +277,6 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
                         item { Text("默认冷静时间",fontWeight=FontWeight.Medium); Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             listOf(1,24,72).forEach { hours -> FilterChip(selected=cfg.hours==hours,onClick={ prefs.hours=hours },label={ Text("${hours}小时") },modifier=Modifier.testTag("hours_$hours")) }
                         } }
-                        item { TextButton(onClick={ advanced=!advanced },contentPadding=PaddingValues(0.dp)) { Text("进阶：提醒时机") } }
-                        if(advanced) {
-                            item { Text("下单前提醒为试用功能，真实页面兼容情况按平台单独验证。",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant) }
-                            items(Shops.all) { shop -> Section {
-                                Text(shop.name,fontWeight=FontWeight.Medium)
-                                if(cfg.mode(shop.packageName)==Mode.OFF) Text("先在提醒页开启这个 App",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                else Column {
-                                    listOf(Mode.ENTRY,Mode.CHECKOUT).forEach { mode -> Row(verticalAlignment=Alignment.CenterVertically) {
-                                        RadioButton(selected=cfg.mode(shop.packageName)==mode,onClick={ if(mode==Mode.CHECKOUT && cfg.mode(shop.packageName)!=mode) experimental=shop else setMode(shop,mode) },modifier=Modifier.testTag("${shop.packageName}_${mode.name}"))
-                                        TextButton(onClick={ if(mode==Mode.CHECKOUT && cfg.mode(shop.packageName)!=mode) experimental=shop else setMode(shop,mode) }) { Text(mode.label) }
-                                    } }
-                                }
-                            } }
-                        }
                         item { HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant) }
                         item { TextButton(onClick={ help=!help },contentPadding=PaddingValues(0.dp)) { Text("权限与使用帮助") } }
                         if(help) item { Section {
@@ -238,7 +286,7 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
                             TextButton(onClick={ if(cfg.consent) systemSettings() else consent=true }) { Text("打开无障碍设置") }
                             Text("省电管理、强行停止或系统限制可能中断服务。若 App 未被检测，请检查标准版、分身与后台设置。",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         } }
-                        item { TextButton(onClick={ info="商品与决定保存在本机，无账号、广告或互联网权限。自动提醒只在所选购物 App 中按模式处理，页面文字不保存、不上传，不自动点击或付款。卸载会删除本机数据。\n\nAndroid 8.0+；iPhone 暂不支持。版本 ${BuildConfig.VERSION_NAME}。真实平台兼容结果见项目记录。" },contentPadding=PaddingValues(0.dp)) { Text("隐私与关于") } }
+                        item { TextButton(onClick={ info="商品与决定保存在本机，无账号、广告或互联网权限。提醒服务用包名和前台窗口识别所选应用，不扫描页面文字，不自动点击或付款。卸载会删除本机数据。\n\nAndroid 8.0+；iPhone 暂不支持。版本 ${BuildConfig.VERSION_NAME}。真实平台兼容结果见项目记录。" },contentPadding=PaddingValues(0.dp)) { Text("隐私与关于") } }
                         item { TextButton(onClick={ link="https://github.com/Aurora-Lucas365/PauseCart" },contentPadding=PaddingValues(0.dp)) { Text("项目与版本下载") } }
                         item { TextButton(onClick={ confirmClear=true },contentPadding=PaddingValues(0.dp)) { Text("删除本机数据",color=MaterialTheme.colorScheme.error) } }
                         item { Text("PauseCart · ${BuildConfig.VERSION_NAME}",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -257,33 +305,21 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
         }) }
         detail?.let { item -> ModalBottomSheet(onDismissRequest={ detail=null },containerColor=MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(item.title,fontSize=22.sp,fontWeight=FontWeight.Medium)
+                Text(item.title,fontSize=22.sp,fontWeight=FontWeight.Medium,maxLines=3)
                 Text(item.cents?.let { "¥${Money.format(it)}" } ?: "未记录价格")
-                Text(if(item.status=="WAITING") "现在还想买吗？" else if(item.status=="BOUGHT") "你记录为已买了" else "你决定不买了",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if(item.status=="WAITING") "现在还想买吗？" else if(item.status=="BOUGHT") "已买了" else "你决定不买了",color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(item.status=="WAITING") {
                     Button(onClick={ update(item.copy(status="BOUGHT")) },modifier=Modifier.fillMaxWidth()) { Text("买了") }
                     OutlinedButton(onClick={ update(item.copy(status="SKIPPED")) },modifier=Modifier.fillMaxWidth().testTag("skip_item")) { Text("不买了") }
                     TextButton(onClick={ update(item.copy(dueAt=System.currentTimeMillis()+24*60*60_000L)) }) { Text("再等 24 小时") }
                 } else {
                     TextButton(onClick={ update(item.copy(status="WAITING",dueAt=System.currentTimeMillis()+24*60*60_000L)) }) { Text("重新考虑 · 再等 24 小时") }
-                    if(item.status=="BOUGHT") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("满意","一般","后悔").forEach { feeling -> FilterChip(selected=item.feeling==feeling,onClick={ update(item.copy(feeling=feeling)) },label={ Text(feeling) }) } }
                 }
                 if(item.link.isNotBlank()) TextButton(onClick={ link=item.link }) { Text("打开商品链接") }
                 TextButton(onClick={ delete=item }) { Text("删除这条记录",color=MaterialTheme.colorScheme.error) }
             }
         } }
-        if(consent) AlertDialog(onDismissRequest={ consent=false },title={ Text("开启购物提醒") },text={ Text("无障碍权限允许服务读取屏幕。缓购只在你选择的购物 App 中判断入口或下单页面，在本机处理，不上传、不保存页面，不代替你操作。\n\n你可以随时关闭；仅使用清单不需要授权。") },confirmButton={ TextButton(onClick={ prefs.consent=true; consent=false; systemSettings() }) { Text("同意并前往设置") } },dismissButton={ TextButton(onClick={ consent=false }) { Text("暂不开启") } })
-        experimental?.let { shop -> AlertDialog(onDismissRequest={ experimental=null },title={ Text("试用下单前提醒") },text={ Text("${shop.name}的实际结算页面尚需验证，可能漏报或误判。识别不到时可使用打开时提醒。") },confirmButton={ TextButton(onClick={ setMode(shop,Mode.CHECKOUT); experimental=null }) { Text("试用") } },dismissButton={ TextButton(onClick={ experimental=null }) { Text("取消") } }) }
-        if(preview) ModalBottomSheet(onDismissRequest={ preview=false },containerColor=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text("缓购 · 界面预览",color=MaterialTheme.colorScheme.primary,fontSize=13.sp)
-                Text("这次有明确要买的东西吗？",fontSize=23.sp,fontWeight=FontWeight.Medium)
-                Text("先停一下，想买的可以记下来。",color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick={ preview=false; draft=ImportDraft() },modifier=Modifier.fillMaxWidth()) { Text("先记下来") }
-                OutlinedButton(onClick={ preview=false },modifier=Modifier.fillMaxWidth()) { Text("关闭预览") }
-                Text("这是应用内预览；服务窗口和真实 App 检测请使用“没有出现提醒？”中的分步检查。",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        if(consent) AlertDialog(onDismissRequest={ consent=false },title={ Text("开启购物提醒") },text={ Text("请在系统无障碍设置里打开「缓购 · 购物提醒」。系统会授予窗口读取能力。缓购只用前台窗口和包名判断你打开了哪个应用，不扫描页面文字，不联网，不代替你操作。\n\n你可以随时关闭；仅使用清单不需要授权。") },confirmButton={ TextButton(onClick={ prefs.consent=true; consent=false; systemSettings() }) { Text("同意并前往设置") } },dismissButton={ TextButton(onClick={ consent=false }) { Text("暂不开启") } })
         if(confirmClear) AlertDialog(onDismissRequest={ confirmClear=false },title={ Text("删除全部本机数据？") },text={ Text("清单、决定和设置会删除，通知与自动提醒会停用，无法撤销。系统无障碍开关请在手机设置中关闭。") },confirmButton={ TextButton(onClick={ scope.launch { dao.deleteAll(); ReminderScheduler.cancelAll(ctx); prefs.reset(); confirmClear=false; page=0 } }) { Text("确认删除") } },dismissButton={ TextButton(onClick={ confirmClear=false }) { Text("取消") } })
         delete?.let { item -> AlertDialog(onDismissRequest={ delete=null },title={ Text("删除这条记录？") },text={ Text(item.title) },confirmButton={ TextButton(onClick={ scope.launch { dao.delete(item.id); ReminderScheduler.cancel(ctx,item.id); delete=null; detail=null } }) { Text("删除") } },dismissButton={ TextButton(onClick={ delete=null }) { Text("取消") } }) }
         link?.let { url -> AlertDialog(onDismissRequest={ link=null },title={ Text("打开外部链接？") },text={ Text(url.take(300)) },confirmButton={ TextButton(onClick={ val uri=Uri.parse(url); if(uri.scheme in listOf("http","https") && !uri.host.isNullOrBlank()) runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,uri)) }.onFailure { info="没有可打开链接的应用。" } else info="这段内容是分享口令，可在相应购物 App 中使用。"; link=null }) { Text("打开") } },dismissButton={ TextButton(onClick={ link=null }) { Text("取消") } }) }
@@ -291,15 +327,46 @@ fun PauseCartApp(incoming: ImportDraft?, consumeIncoming: () -> Unit) {
     }
 }
 
-@Composable private fun Title(title: String, subtitle: String) { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { Text(title,fontSize=24.sp,fontWeight=FontWeight.Medium); Text(subtitle,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp) } }
+@Composable
+private fun StatusPanel(title: String, description: String, action: String?, onClick: () -> Unit) {
+    Surface(shape=RoundedCornerShape(26.dp),color=Color(0xFF184F40)) {
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.size(124.dp).align(Alignment.TopEnd).offset(x=20.dp,y=(-12).dp)) {
+                val mint=Color(0xFFBAE6CB)
+                listOf(0.26f,0.38f,0.49f).forEach { scale ->
+                    drawCircle(mint.copy(alpha=0.18f),size.width*scale,style=Stroke(1.dp.toPx()))
+                }
+                drawCircle(mint.copy(alpha=0.14f),size.width*0.26f)
+                listOf(-6f,6f).forEach { x ->
+                    val offset=Offset(x.dp.toPx(),0f)
+                    val h=Offset(0f,10.dp.toPx())
+                    drawLine(mint,center+offset-h,center+offset+h,6.dp.toPx(),StrokeCap.Round)
+                }
+            }
+            Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(title,color=Color.White,fontWeight=FontWeight.Bold,fontSize=23.sp,
+                    modifier=Modifier.padding(end=72.dp))
+                Text(description,color=Color(0xFFD6EDE1),fontSize=14.sp,lineHeight=21.sp,
+                    modifier=Modifier.padding(end=66.dp))
+                if(action!=null) {
+                    Spacer(Modifier.height(2.dp))
+                    Button(onClick=onClick,colors=ButtonDefaults.buttonColors(
+                        containerColor=Color(0xFFC7F1D3),contentColor=Color(0xFF143F35)
+                    )) { Text(action,fontWeight=FontWeight.SemiBold) }
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun Section(content: @Composable ColumnScope.() -> Unit) { Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content) } }
 @Composable private fun SettingsRow(title: String, content: @Composable () -> Unit) { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) { Text(title,Modifier.weight(1f)); content() } }
 @Composable private fun CheckLine(title: String,value: String) { Column { Text(title,fontWeight=FontWeight.Medium,fontSize=13.sp); Text(value,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
 @Composable private fun AddItemSheet(initial: ImportDraft,defaultHours: Int,saving: Boolean,dismiss: () -> Unit,save: (String,Long?,String,Int)->Unit) {
-    var title by remember(initial.nonce) { mutableStateOf(initial.title) }
-    var price by remember(initial.nonce) { mutableStateOf(initial.cents?.let(Money::format).orEmpty()) }
-    var link by remember(initial.nonce) { mutableStateOf(initial.link) }
-    var hours by remember(initial.nonce) { mutableIntStateOf(defaultHours) }
+    var title by rememberSaveable(initial.nonce) { mutableStateOf(initial.title) }
+    var price by rememberSaveable(initial.nonce) { mutableStateOf(initial.cents?.let(Money::format).orEmpty()) }
+    var link by rememberSaveable(initial.nonce) { mutableStateOf(initial.link) }
+    var hours by rememberSaveable(initial.nonce) { mutableIntStateOf(defaultHours) }
     var error by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest=dismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface) {
         LazyColumn(Modifier.fillMaxWidth().imePadding().testTag("add_form"),contentPadding=PaddingValues(start=22.dp,end=22.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {

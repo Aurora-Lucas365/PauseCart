@@ -40,7 +40,7 @@ abstract class CartDatabase : RoomDatabase() {
 
 data class SettingsSnapshot(
     val consent: Boolean, val paused: Boolean, val reminders: Boolean, val hours: Int,
-    val modes: Map<String, Mode>, val passes: Map<String, Long>, val storageError: String = ""
+    val modes: Map<String, Mode>, val passes: Map<String, Long>
 ) {
     fun mode(pkg: String) = modes[pkg] ?: Mode.OFF
     val signature: String get() = "$consent|$paused|${modes.toSortedMap()}|${passes.toSortedMap()}"
@@ -60,7 +60,7 @@ class Preferences(context: Context) {
     var paused: Boolean
         get() = prefs.getBoolean("paused", false)
         set(value) { prefs.edit().putBoolean("paused", value).apply() }
-    fun mode(pkg: String): Mode = runCatching { Mode.valueOf(prefs.getString("mode_$pkg", "OFF")!!) }.getOrDefault(Mode.OFF)
+    fun mode(pkg: String): Mode = Mode.fromStorage(prefs.getString("mode_$pkg", null))
     fun setMode(pkg: String, mode: Mode) { prefs.edit().putString("mode_$pkg", mode.name).remove("pass_$pkg").apply() }
     fun passUntil(pkg: String) = prefs.getLong("pass_$pkg", 0)
     fun pass(pkg: String) { prefs.edit().putLong("pass_$pkg", System.currentTimeMillis() + 15 * 60_000).apply() }

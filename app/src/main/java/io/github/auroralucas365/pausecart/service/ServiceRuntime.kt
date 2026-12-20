@@ -11,7 +11,6 @@ data class RuntimeSnapshot(
     val lastEventAt: Long = 0,
     val result: String = "尚未检测到购物 App",
     val windowCheck: String = "尚未检查提醒窗口",
-    val shownAt: Long = 0,
     val latencyMs: Long? = null
 )
 

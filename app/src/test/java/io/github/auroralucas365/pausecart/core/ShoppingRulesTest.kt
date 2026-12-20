@@ -5,32 +5,10 @@ import org.junit.Test
 
 class ShoppingRulesTest {
     private val taobao = "com.taobao.taobao"
-    @Test fun checkoutFailuresExplainMissingEvidenceWithoutRetainingText() {
-        assertEquals(CheckoutReason.NO_TEXT, CheckoutDetector.evaluate(taobao,emptyList()).reason)
-        assertEquals(CheckoutReason.NO_TITLE, CheckoutDetector.evaluate(taobao,listOf("立即购买")).reason)
-        assertEquals(CheckoutReason.NO_ACTION, CheckoutDetector.evaluate(taobao,listOf("确认订单","选择地址")).reason)
-        assertEquals(CheckoutReason.EXCLUDED, CheckoutDetector.evaluate(taobao,listOf("确认订单","去支付","请输入支付密码")).reason)
-    }
-    @Test fun checkoutRequiresPageAndAction() {
-        assertTrue(CheckoutDetector.evaluate(taobao, listOf("确认订单", "提交订单", "合计：￥199.90")).checkout)
-        assertFalse(CheckoutDetector.evaluate(taobao, listOf("首页", "立即购买", "¥199")).checkout)
-        assertFalse(CheckoutDetector.evaluate(taobao, listOf("提交订单操作说明")).checkout)
-        assertFalse(CheckoutDetector.evaluate(taobao, listOf("确认订单", "选择地址")).checkout)
-    }
-    @Test fun eachSupportedShopUsesConservativeRules() {
-        Shops.all.forEach { assertTrue(CheckoutDetector.evaluate(it.packageName, listOf("填写订单", "提交并支付")).checkout) }
-    }
-    @Test fun paymentAndOrderHistoryAreExcluded() {
-        listOf("退款详情", "订单详情", "付款成功", "请输入支付密码", "付款码").forEach {
-            assertFalse(CheckoutDetector.evaluate(taobao, listOf("确认订单", "去支付", it)).checkout)
-        }
-        assertFalse(CheckoutDetector.evaluate("com.eg.android.AlipayGphone", listOf("确认订单", "去支付")).checkout)
-        assertFalse(CheckoutDetector.evaluate("com.tencent.mm", listOf("确认订单", "去支付")).checkout)
-    }
-    @Test fun totalIsOptionalAndMustBeLabeled() {
-        assertEquals(19990L, CheckoutDetector.evaluate(taobao, listOf("确认订单", "提交订单", "合计：￥199.90")).amountCents)
-        assertNull(CheckoutDetector.evaluate(taobao, listOf("确认订单", "提交订单", "优惠券￥50")).amountCents)
-        assertTrue(CheckoutDetector.evaluate(taobao, listOf("确认订单", "提交订单")).checkout)
+    @Test fun migrationPreservesOnlyOptedInPlatforms() {
+        assertEquals(Mode.ENTRY, Mode.fromStorage("CHECKOUT"))
+        assertEquals(Mode.ENTRY, Mode.fromStorage("ENTRY"))
+        listOf(null, "", "OFF", "unknown").forEach { assertEquals(Mode.OFF, Mode.fromStorage(it)) }
     }
     @Test fun invalidAndFractionalMoneyCannotBeSilentlyRounded() {
         assertEquals(101L, Money.parseCents("1.01"))
