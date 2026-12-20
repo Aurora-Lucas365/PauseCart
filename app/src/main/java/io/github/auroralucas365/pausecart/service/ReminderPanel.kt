@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.view.*
 import android.widget.*
@@ -30,7 +31,7 @@ internal fun Context.attachPanel(
     label(if (preview) "提醒窗口显示正常" else "这次想买什么？", 24f, ink)
     label(if (preview) "打开已选的购物 App，就能看到这样的提醒。" else "先记下来，等想清楚了再决定。", 15f, muted)
     fun button(text: String, primary: Boolean, action: () -> Unit) {
-        panel.addView(Button(this).apply { this.text=text; textSize=15f; isAllCaps=false; setTextColor(if(primary) (if(dark) Color.parseColor("#123425") else Color.WHITE) else accent); background=bg(if(primary) accent else paper, !primary); minHeight=d(52); setPadding(d(10),d(8),d(10),d(8)); setOnClickListener { action() } }, LinearLayout.LayoutParams(-1,-2).apply { topMargin=d(10) })
+        panel.addView(Button(this).apply { this.text=text; textSize=15f; isAllCaps=false; stateListAnimator=null; elevation=0f; setTextColor(if(primary) (if(dark) Color.parseColor("#123425") else Color.WHITE) else accent); background=bg(if(primary) accent else paper, !primary); minHeight=d(52); setPadding(d(10),d(8),d(10),d(8)); setOnClickListener { action() } }, LinearLayout.LayoutParams(-1,-2).apply { topMargin=d(10) })
     }
     if (preview) button("完成测试", true, close)
     else {
@@ -40,12 +41,20 @@ internal fun Context.attachPanel(
     val scroll = ScrollView(this).apply { addView(panel); background=bg(paper) }
     val width = (resources.displayMetrics.widthPixels-d(32)).coerceAtMost(d(420))
     scroll.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec((resources.displayMetrics.heightPixels*.72).toInt(),View.MeasureSpec.AT_MOST))
+    val manager = getSystemService(WindowManager::class.java)
+    // Android 15+ lays the overlay out behind the navigation bar for target 35.
+    val bottomInset = if (Build.VERSION.SDK_INT >= 35) {
+        manager.currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+    } else 0
     val params = WindowManager.LayoutParams(width,scroll.measuredHeight,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT).apply {
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+        PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        y = d(20)
+        dimAmount = 0.18f
+        y = d(16) + bottomInset
     }
-    getSystemService(WindowManager::class.java).addView(scroll,params)
+    manager.addView(scroll,params)
     return scroll
 }

@@ -19,7 +19,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -83,6 +84,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
     val scope=rememberCoroutineScope()
     val snackbar=remember { SnackbarHostState() }
     var page by rememberSaveable { mutableIntStateOf(0) }
+    var previousPage by rememberSaveable { mutableIntStateOf(0) }
     var completed by rememberSaveable { mutableStateOf(false) }
     var help by rememberSaveable { mutableStateOf(false) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -156,7 +158,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
         if(granted) saved.filter { it.status=="WAITING" }.forEach { ReminderScheduler.schedule(ctx,it) }
         else notify("通知未开启，可直接在清单查看到期商品")
     }
-    BackHandler(enabled=page!=0 && draft==null && detail==null) { page=0 }
+    BackHandler(enabled=page!=0 && draft==null && detail==null) { page=if(page==2) previousPage else 0; help=false }
     MaterialTheme(colorScheme=if(isSystemInDarkTheme()) Dark else Light) {
         Scaffold(snackbarHost={ SnackbarHost(snackbar) },containerColor=MaterialTheme.colorScheme.background,
             bottomBar={ if(page != 2) NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp) {
@@ -165,15 +167,15 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
                     icon={ Icon(icons[index],null) },label={ Text(name) },modifier=Modifier.testTag("nav_$index")) }
             } }) { padding ->
             LazyColumn(state=key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },modifier=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("main_list"),
-                contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     if (page==2) {
-                        IconButton(onClick={ page=0 }) { Icon(Icons.Default.ArrowBack,"返回") }
+                        IconButton(onClick={ page=previousPage; help=false }) { Icon(Icons.Default.ArrowBack,"返回") }
                         Text("设置",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
                         Spacer(Modifier.width(48.dp))
                     } else {
                         Text(if(page==0) "缓购" else "冷静清单",fontSize=24.sp,fontWeight=FontWeight.Bold)
-                        IconButton(onClick={ page=2; help=false },modifier=Modifier.testTag("nav_2")) {
+                        IconButton(onClick={ previousPage=page; page=2; help=false },modifier=Modifier.testTag("nav_2")) {
                             Icon(Icons.Default.Settings,"设置",tint=MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -222,6 +224,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
                                     Text("${shop.name} · 还有 ${remaining(until,now)} 不提醒",Modifier.weight(1f),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     TextButton(onClick={ prefs.endPass(shop.packageName) }) { Text("结束") }
                                 }
+                                Spacer(Modifier.height(10.dp))
                                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
@@ -307,8 +310,8 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
             }
         }) }
         detail?.let { item -> ModalBottomSheet(onDismissRequest={ detail=null },containerColor=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(item.title,fontSize=22.sp,fontWeight=FontWeight.Medium,maxLines=3)
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=22.dp).padding(bottom=28.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text(item.title,fontSize=22.sp,fontWeight=FontWeight.Medium)
                 Text(item.cents?.let { "¥${Money.format(it)}" } ?: "未记录价格")
                 Text(if(item.status=="WAITING") "现在还想买吗？" else if(item.status=="BOUGHT") "已买了" else "你决定不买了",color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(item.status=="WAITING") {
