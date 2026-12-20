@@ -47,7 +47,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.auroralucas365.pausecart.*
+import io.github.auroralucas365.pausecart.BuildConfig
+import io.github.auroralucas365.pausecart.ImportDraft
+import io.github.auroralucas365.pausecart.R
 import io.github.auroralucas365.pausecart.core.*
 import io.github.auroralucas365.pausecart.data.*
 import io.github.auroralucas365.pausecart.service.*
@@ -106,12 +108,13 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
     val enabled=remember(refresh) { ctx.getSystemService(AccessibilityManager::class.java).getEnabledAccessibilityServiceList(-1).any { it.resolveInfo.serviceInfo.packageName==ctx.packageName && it.resolveInfo.serviceInfo.name==ShoppingService::class.java.name } }
     val installed=remember(refresh) { Shops.all.associate { it.packageName to runCatching { ctx.packageManager.getApplicationInfo(it.packageName,0).enabled }.getOrDefault(false) } }
     val count=Shops.all.count { cfg.mode(it.packageName)!=Mode.OFF }
-    val ready = cfg.consent && enabled && runtime.connected
+    val ready = cfg.consent && enabled && runtime.connected && runtime.appliedSettings == cfg.signature
     val active = ready && !cfg.paused && count > 0
     val status = when {
         cfg.paused -> "提醒已暂停"
         !cfg.consent || !enabled -> "买之前，停一下。"
         !runtime.connected -> "等待服务连接"
+        !ready -> "正在应用设置"
         count == 0 -> "还没选择应用"
         else -> "购物提醒已开启"
     }
@@ -161,7 +164,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
                 names.forEachIndexed { index,name -> NavigationBarItem(selected=page==index,onClick={ page=index },
                     icon={ Icon(icons[index],null) },label={ Text(name) },modifier=Modifier.testTag("nav_$index")) }
             } }) { padding ->
-            LazyColumn(modifier=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("main_list"),
+            LazyColumn(state=key(page) { androidx.compose.foundation.lazy.rememberLazyListState() },modifier=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("main_list"),
                 contentPadding=PaddingValues(horizontal=22.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
                     if (page==2) {

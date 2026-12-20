@@ -66,9 +66,10 @@ class ShoppingService : AccessibilityService() {
     }
 
     private fun selected(pkg: String?): Shop? {
-        if (pkg == null || prefs.mode(pkg) != Mode.ENTRY) return null
-        if (BuildConfig.DEBUG && pkg == "$packageName.test") return Shop(pkg, "本机测试页")
-        return Shops.find(pkg)
+        if (pkg == null) return null
+        val shop = if (BuildConfig.DEBUG && pkg == "$packageName.test") Shop(pkg, "本机测试页")
+            else Shops.find(pkg) ?: return null
+        return shop.takeIf { prefs.mode(pkg) == Mode.ENTRY }
     }
 
     private fun interactive() = power.isInteractive && !lock.isKeyguardLocked

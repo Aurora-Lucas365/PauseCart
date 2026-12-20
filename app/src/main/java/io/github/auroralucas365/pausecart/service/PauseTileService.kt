@@ -35,18 +35,22 @@ class PauseTileService : TileService() {
         super.onStopListening()
     }
 
-    private fun status(cfg: SettingsSnapshot, connected: Boolean) = when {
-        !cfg.consent || !connected || cfg.modes.values.none { it == Mode.ENTRY } -> "去设置"
-        cfg.paused -> "已暂停"
-        else -> "已开启"
+    private enum class Status(val label: String) {
+        SETUP("去设置"), PAUSED("已暂停"), ACTIVE("已开启")
     }
 
-    private fun update(status: String) {
+    private fun status(cfg: SettingsSnapshot, connected: Boolean) = when {
+        !cfg.consent || !connected || cfg.modes.values.none { it == Mode.ENTRY } -> Status.SETUP
+        cfg.paused -> Status.PAUSED
+        else -> Status.ACTIVE
+    }
+
+    private fun update(status: Status) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_label)
-        tile.state = if (status == "已开启") Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.contentDescription = "${tile.label}，$status"
-        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = status
+        tile.state = if (status == Status.ACTIVE) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.contentDescription = "${tile.label}，${status.label}"
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = status.label
         tile.updateTile()
     }
 
@@ -58,7 +62,7 @@ class PauseTileService : TileService() {
     @Suppress("DEPRECATION")
     private fun toggle() {
         val cfg = prefs.snapshot()
-        if (status(cfg, ShoppingService.connected) == "去设置") {
+        if (status(cfg, ShoppingService.connected) == Status.SETUP) {
             val settings = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (Build.VERSION.SDK_INT >= 34) {
