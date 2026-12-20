@@ -35,6 +35,7 @@ class AppFlowTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("测试冷静商品").fetchSemanticsNodes().isNotEmpty() }
         val saved=runBlocking { CartDatabase.get(ctx).items().observe().first { it.any { item -> item.title=="测试冷静商品" } }.first { it.title=="测试冷静商品" } }
         assertEquals(19990L,saved.cents)
+        compose.onNodeWithText("再等 24小时").assertIsDisplayed()
         screenshot("03-list.png")
         compose.onNodeWithText("查看与决定").performScrollTo().performClick()
         compose.onNodeWithTag("skip_item").performClick()

@@ -147,7 +147,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
     }
     fun systemSettings() { runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }.onFailure { info="请在手机设置中搜索“无障碍”，找到“缓购 · 购物提醒”。" } }
     fun appSettings() { runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:${ctx.packageName}"))) }.onFailure { info="请前往系统设置 → 应用 → 应用管理 → 缓购 PauseCart。" } }
-    fun update(item: SavedItem) { scope.launch { runCatching { dao.update(item); ReminderScheduler.cancel(ctx,item.id); ReminderScheduler.schedule(ctx,item) }.onSuccess { detail=null }.onFailure { info="保存失败，请重试。" } } }
+    fun update(item: SavedItem) { scope.launch { runCatching { dao.update(item); now=System.currentTimeMillis(); ReminderScheduler.cancel(ctx,item.id); ReminderScheduler.schedule(ctx,item) }.onSuccess { detail=null }.onFailure { info="保存失败，请重试。" } } }
     fun setMode(shop: Shop, mode: Mode) {
         val wasPass=prefs.passUntil(shop.packageName)>System.currentTimeMillis()
         prefs.setMode(shop.packageName,mode)
@@ -221,7 +221,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
                                 }
                                 val until=cfg.passes[shop.packageName] ?: 0
                                 if(until>now) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                    Text("${shop.name} · 还有 ${remaining(until,now)} 不提醒",Modifier.weight(1f),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${shop.name} · 还有 ${remainingTime(until,now)} 不提醒",Modifier.weight(1f),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     TextButton(onClick={ prefs.endPass(shop.packageName) }) { Text("结束") }
                                 }
                                 Spacer(Modifier.height(10.dp))
@@ -267,7 +267,7 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
                                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                                     Text(item.title,fontWeight=FontWeight.Medium)
                                     item.cents?.let { Text("¥${Money.format(it)}") }
-                                    Text(when(item.status) { "BOUGHT" -> "已买了"; "SKIPPED" -> "决定不买了"; else -> if(now>=item.dueAt) "现在还想买吗？" else "再等 ${remaining(item.dueAt,now)}" },fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(when(item.status) { "BOUGHT" -> "已买了"; "SKIPPED" -> "决定不买了"; else -> if(now>=item.dueAt) "现在还想买吗？" else "再等 ${remainingTime(item.dueAt, now, item.createdAt)}" },fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     if(item.status=="WAITING") TextButton(onClick={ detail=item },contentPadding=PaddingValues(0.dp)) { Text(if(now>=item.dueAt) "做个决定" else "查看与决定") }
                                 }
                             }
@@ -305,7 +305,10 @@ fun PauseCartApp(incoming: ImportDraft?, openList: Boolean, consumeIncoming: () 
             saving=true
             scope.launch { runCatching {
                 val item=SavedItem(title=title,cents=cents,link=url,source=initial.source,dueAt=System.currentTimeMillis()+hours*60*60_000L)
-                val id=dao.insert(item); ReminderScheduler.schedule(ctx,item.copy(id=id)); draft=null; page=1; completed=false
+                val id=dao.insert(item)
+                now=System.currentTimeMillis()
+                ReminderScheduler.schedule(ctx,item.copy(id=id))
+                draft=null; page=1; completed=false
             }.onFailure { info="保存失败，内容仍在表单中，请重试。" }; saving=false }
             }
         }) }
@@ -387,4 +390,3 @@ private fun StatusPanel(title: String, description: String, action: String?, onC
     }
 }
 private fun date(value: Long)=SimpleDateFormat("MM-dd HH:mm",Locale.getDefault()).format(Date(value))
-private fun remaining(until: Long,now: Long): String { val minutes=((until-now).coerceAtLeast(0)+59_999)/60_000; return if(minutes>=60) "${minutes/60}小时${minutes%60}分" else "${minutes}分钟" }

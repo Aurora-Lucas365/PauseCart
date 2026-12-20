@@ -13,6 +13,7 @@ import io.github.auroralucas365.pausecart.MainActivity
 import io.github.auroralucas365.pausecart.core.*
 import io.github.auroralucas365.pausecart.data.Preferences
 import kotlinx.coroutines.*
+import java.lang.ref.WeakReference
 
 class ShoppingService : AccessibilityService() {
     private val scope = MainScope()
@@ -52,7 +53,7 @@ class ShoppingService : AccessibilityService() {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, filter, RECEIVER_NOT_EXPORTED)
             else registerReceiver(screen, filter)
         }
-        instance = this
+        instance = WeakReference(this)
         configure()
     }
 
@@ -201,7 +202,7 @@ class ShoppingService : AccessibilityService() {
         leave()
         if (::prefs.isInitialized) prefs.unlisten(listener)
         runCatching { unregisterReceiver(screen) }
-        if (instance === this) {
+        if (instance?.get() === this) {
             instance = null
             ServiceRuntime.update { it.copy(connected = false, appliedSettings = "") }
         }
@@ -209,12 +210,12 @@ class ShoppingService : AccessibilityService() {
     }
 
     companion object {
-        private var instance: ShoppingService? = null
+        private var instance: WeakReference<ShoppingService>? = null
         val connected get() = ServiceRuntime.state.value.connected
         val overlayVisible get() = ServiceRuntime.state.value.overlay
         val debugDiagnostic get() = ServiceRuntime.state.value.result
         fun preview(): Boolean {
-            val service = instance ?: return false
+            val service = instance?.get() ?: return false
             service.hide()
             service.show(Shops.all.first(), SystemClock.elapsedRealtime(), preview = true)
             return service.previewing

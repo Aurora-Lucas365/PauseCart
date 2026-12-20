@@ -5,6 +5,16 @@ import org.junit.Test
 
 class ShoppingRulesTest {
     private val taobao = "com.taobao.taobao"
+    @Test fun newItemNeverShowsAnExtraMinuteAndRoundingHonorsBoundaries() {
+        val created = 50_000L
+        val due = created + 24 * 60 * 60_000L
+        assertEquals("24小时", remainingTime(due, created - 14_999, created))
+        assertEquals("24小时", remainingTime(due, created, created))
+        assertEquals("1小时1分", remainingTime(due, due - 3_600_001))
+        assertEquals("1分钟", remainingTime(due, due - 1))
+        assertEquals("0分钟", remainingTime(due, due + 1))
+    }
+
     @Test fun migrationPreservesOnlyOptedInPlatforms() {
         assertEquals(Mode.ENTRY, Mode.fromStorage("CHECKOUT"))
         assertEquals(Mode.ENTRY, Mode.fromStorage("ENTRY"))

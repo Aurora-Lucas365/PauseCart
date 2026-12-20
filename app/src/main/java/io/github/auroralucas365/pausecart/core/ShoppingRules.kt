@@ -57,3 +57,16 @@ object SharedText {
         .find(text.take(8000))?.value?.trimEnd(')', '）', ']', '】')
     fun title(text: String): String = text.take(2000).replace(Regex("https?://\\S+"), "").trim().take(120).ifBlank { "待考虑的商品" }
 }
+
+/** A screen tick can predate a just-inserted row. Clamp to its creation time. */
+fun remainingTime(until: Long, now: Long, createdAt: Long = 0): String {
+    val remaining = (until - maxOf(now, createdAt)).coerceAtLeast(0)
+    val minutes = remaining / 60_000 + if (remaining % 60_000 == 0L) 0 else 1
+    val hours = minutes / 60
+    val tail = minutes % 60
+    return when {
+        hours == 0L -> "${minutes}分钟"
+        tail == 0L -> "${hours}小时"
+        else -> "${hours}小时${tail}分"
+    }
+}
