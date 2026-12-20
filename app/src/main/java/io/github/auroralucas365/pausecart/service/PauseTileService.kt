@@ -1,6 +1,7 @@
 package io.github.auroralucas365.pausecart.service
 
-import android.app.PendingIntent
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -59,15 +60,14 @@ class PauseTileService : TileService() {
         if (isLocked) unlockAndRun { toggle() } else toggle()
     }
 
-    @Suppress("DEPRECATION")
     private fun toggle() {
         val cfg = prefs.snapshot()
         if (status(cfg, ShoppingService.connected) == Status.SETUP) {
             val settings = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            if (Build.VERSION.SDK_INT >= 34) {
-                startActivityAndCollapse(PendingIntent.getActivity(this, 1, settings, PendingIntent.FLAG_IMMUTABLE))
-            } else startActivityAndCollapse(settings)
+            TileServiceCompat.startActivityAndCollapse(
+                this, PendingIntentActivityWrapper(this, 1, settings, 0, false)
+            )
         } else {
             prefs.paused = !cfg.paused
             update(status(prefs.snapshot(), ShoppingService.connected))

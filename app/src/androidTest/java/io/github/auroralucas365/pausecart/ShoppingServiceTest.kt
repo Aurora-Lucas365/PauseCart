@@ -20,7 +20,9 @@ class ShoppingServiceTest {
     @Test fun separateAppColdEntryAndExit() = withService { _,automation ->
         waitFor { ShoppingService.overlayVisible }
         assertEquals(InstrumentationRegistry.getInstrumentation().targetContext.packageName+".test", ServiceRuntime.state.value.lastPackage)
-        assertTrue("Receipt-to-window delay exceeds 2 seconds", ServiceRuntime.state.value.latencyMs!! < 2000)
+        val elapsed = ServiceRuntime.state.value.latencyMs!!
+        android.util.Log.d("PauseCartTest", "Fixture event to window attach: $elapsed ms")
+        assertTrue("Receipt-to-window delay exceeds 2 seconds", elapsed < 2000)
         awaitButton(automation,"继续逛 · 15 分钟不提醒").recycle()
         screenshot(automation,"07-separate-app-entry.png")
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
@@ -52,7 +54,8 @@ class ShoppingServiceTest {
             it.recycle()
         }
         waitFor { !ShoppingService.overlayVisible }
-        awaitButton(automation,"先记下来").recycle()
+        awaitComposeText(automation, "先记下来")
+        screenshot(automation,"08-capture.png")
     }
 
     @Test fun disabledSelectionDoesNotReopenOnBackgroundEvents() = withService { prefs, automation ->
@@ -61,10 +64,60 @@ class ShoppingServiceTest {
         prefs.setMode(ctx.packageName+".test", Mode.OFF)
         waitFor { !ShoppingService.overlayVisible }
         ctx.startActivity(Intent(ctx,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        awaitButton(automation,"缓购").recycle()
+        awaitComposeText(automation, "缓购")
         prefs.setMode(ctx.packageName+".test", Mode.ENTRY)
         Thread.sleep(500)
         assertFalse(ShoppingService.overlayVisible)
+    }
+
+    @Test fun quickSettingsPausesAndResumes() {
+        // The Android 15 AOSP emulator exposes these SystemUI controls to the test shell.
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT == 35)
+        withService { prefs, automation ->
+            val pkg = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+            val tile = "$pkg/$pkg.service.PauseTileService"
+            fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand("cmd statusbar $command")
+            ).bufferedReader().use { it.readText() }
+            waitFor { ShoppingService.overlayVisible }
+            prefs.setMode("com.taobao.taobao", Mode.ENTRY)
+            waitFor { ShoppingService.overlayVisible }
+            try {
+                shell("add-tile $tile")
+                shell("expand-settings")
+                Thread.sleep(1500)
+                shell("click-tile $tile")
+                waitFor { prefs.paused && !ShoppingService.overlayVisible }
+                shell("click-tile $tile")
+                waitFor { !prefs.paused }
+            } finally {
+                shell("collapse")
+                shell("remove-tile $tile")
+            }
+        }
+    }
+
+    // Compose exposes virtual descendants. The framework View text search used for
+    // the native overlay does not enumerate those descendants on all versions.
+    private fun awaitComposeText(automation: UiAutomation, text: String) {
+        val pkg = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        fun contains(node: AccessibilityNodeInfo, depth: Int): Boolean {
+            if (node.isVisibleToUser && node.text?.toString() == text) return true
+            if (depth >= 32) return false
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                try { if (contains(child, depth + 1)) return true }
+                finally { child.recycle() }
+            }
+            return false
+        }
+        waitFor {
+            automation.windows.any { window ->
+                val root = window.root ?: return@any false
+                try { root.packageName == pkg && contains(root, 0) }
+                finally { root.recycle() }
+            }
+        }
     }
 
     private fun withService(body: (Preferences,UiAutomation)->Unit) {
