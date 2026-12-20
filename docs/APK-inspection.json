@@ -1,9 +1,9 @@
 {
-  "sha256": "426e5a49e14d12ec3f4f0274337b6b34e5eee1d641751d2315b868db5eb3071e",
-  "size_bytes": 6864021,
+  "sha256": "cc8855bd24f0d2032e5fc53313ce481a51c7bb049f07b8c7d9fb554bf27f7c3d",
+  "size_bytes": 6848565,
   "manifest": {
-    "versionCode": 3,
-    "versionName": "0.2.0-beta.2",
+    "versionCode": 4,
+    "versionName": "2.0.0",
     "compileSdkVersion": 35,
     "compileSdkVersionCodename": "15",
     "package": "io.github.auroralucas365.pausecart",
@@ -43,7 +43,7 @@
         16384,
         16384
       ],
-      "zip_data_offset": 6307840,
+      "zip_data_offset": 6291456,
       "zip_16kb_aligned": true
     },
     {
@@ -53,7 +53,7 @@
         16384,
         16384
       ],
-      "zip_data_offset": 6324224,
+      "zip_data_offset": 6307840,
       "zip_16kb_aligned": true
     },
     {
@@ -63,7 +63,7 @@
         16384,
         16384
       ],
-      "zip_data_offset": 6340608,
+      "zip_data_offset": 6324224,
       "zip_16kb_aligned": true
     },
     {
@@ -73,7 +73,7 @@
         16384,
         16384
       ],
-      "zip_data_offset": 6356992,
+      "zip_data_offset": 6340608,
       "zip_16kb_aligned": true
     }
   ],

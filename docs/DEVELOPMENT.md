@@ -1,25 +1,17 @@
 # 开发与构建
 
-JDK 17、Android SDK Platform 35 / Build Tools 35.0.0、Gradle Wrapper 8.9。
+JDK 17、Android SDK Platform 35、Build Tools 35.0.0、Gradle Wrapper 8.9。Windows 使用 `gradlew.bat`。本机 SDK 路径写入未跟踪的 `local.properties` 或设置 `ANDROID_HOME`。
 
 ```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ./gradlew connectedDebugAndroidTest
 ```
 
-Windows 使用 `gradlew.bat`。`local.properties` 设置本机 `sdk.dir`，不要提交。
+只在一次性模拟器上运行设备测试。测试会临时修改模拟器的无障碍开关，使用单独测试包作为购物应用，结束时恢复服务列表。
 
-正式签名使用环境变量 `PAUSECART_KEYSTORE`、`PAUSECART_STORE_PASSWORD`、`PAUSECART_KEY_PASSWORD`，别名 `pausecart`。签名密钥不得提交或上传至 Release；同一密钥用于后续覆盖升级。
+- `core/ShoppingRules.kt` 负责入口去重、旧设置兼容、手填价格和分享解析。
+- `service/ShoppingService.kt` 核实窗口焦点和包名，确认匹配立即显示。缺失包名时合并窗口事件，100 ms 后在后台读取一次根节点包名，回主线程再次核对前台 ID。
+- `service/PauseTileService.kt` 在系统面板可见时观察同一份设置和连接状态。应用内与下拉面板共用暂停开关。
+- `data/` 沿用版本 1 的 Room 数据库、原偏好文件和可选 WorkManager 通知。
 
-```text
-core/      本机判断、金额解析、访问去重状态机
-service/   系统事件、有限扫描、覆盖窗口、进程内诊断状态
-ui/        Compose 三页界面、可观察设置、表单
- data/     本机清单、设置流、可选通知
-```
-
-设置通过可观察流驱动界面，服务连接与实际应用配置单独确认。诊断只在进程内保留包名、时间与处理结果；不记录原始页面文字。
-
-模拟器的 debug 页面只用于事件与提醒流程测试，不进入正式安装包。请区分本机窗口测试、真实目标 App 事件测试与真实结算规则测试。
-
-依赖各自许可适用，Gradle / AndroidX 使用 Apache-2.0，项目采用 MIT。请保留分发所需许可文本。
+正式签名使用 `PAUSECART_KEYSTORE`、`PAUSECART_STORE_PASSWORD`、`PAUSECART_KEY_PASSWORD`，别名 `pausecart`。仓库的 Signed APK 工作流只在 main 手动触发。不要提交密钥、密码或将其附加到 Release。
